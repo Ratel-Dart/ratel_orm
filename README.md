@@ -307,8 +307,11 @@ Installing a manifest checks every relation: its target must be an entity in
 the manifest, its foreign key must be a column of the right entity, and its
 name must not be the name of a column field.
 
-The `ratel` CLI does not generate relations yet: that comes with the next
-`ratel_cli`. Until then, build the definitions by hand, as in
+The `ratel` CLI generates all of this from the annotations. It also stops the
+build when a relation has a wrong type or no foreign key, and when a string in
+`include` names no relation.
+
+Code that runs without the CLI builds the definition by hand, as in
 [Testing](#testing). A relation is one more entry in the definition and one
 more reader in `fromRow`, and `toRow` leaves it out:
 
