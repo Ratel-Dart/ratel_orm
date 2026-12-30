@@ -39,6 +39,52 @@ void main() {
       );
       expect(built.parameters, {'p0': 1, 'p1': 2, 'p2': 3});
     });
+
+    for (final dialect in const [PostgresDialect(), SqliteDialect()]) {
+      test('${dialect.runtimeType} binds every value of whereIn', () {
+        final built = Query.from('t')
+            .where('a', '=', 1)
+            .whereIn('b', {2, 3})
+            .orWhereIn('c', ['x'])
+            .where('d', '>', 4)
+            .build(dialect);
+        expect(
+          built.sql,
+          'SELECT * FROM "t" WHERE "a" = @p0 AND "b" IN (@p1, @p2) '
+          'OR "c" IN (@p3) AND "d" > @p4',
+        );
+        expect(
+          built.parameters,
+          {'p0': 1, 'p1': 2, 'p2': 3, 'p3': 'x', 'p4': 4},
+        );
+      });
+
+      test('${dialect.runtimeType} matches nothing for an empty whereIn', () {
+        final built = Query.from('t')
+            .whereIn('a', [])
+            .orWhereIn('b', [])
+            .where('c', '=', 1)
+            .build(dialect);
+        expect(
+          built.sql,
+          'SELECT * FROM "t" WHERE 1 = 0 OR 1 = 0 AND "c" = @p0',
+        );
+        expect(built.parameters, {'p0': 1});
+      });
+    }
+
+    test('whereIn keeps the values it was given', () {
+      final values = [1, 2];
+      final query = Query.from('t').whereIn('a', values);
+      values.clear();
+      expect(
+          query.build(const PostgresDialect()).parameters, {'p0': 1, 'p1': 2});
+    });
+
+    test('reports the selected columns', () {
+      expect(Query.from('t').columns, isEmpty);
+      expect(Query.from('t').select(['a']).select(['b']).columns, ['a', 'b']);
+    });
   });
 
   test('runs a built query end-to-end via repository.find (SQLite)', () async {

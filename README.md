@@ -12,12 +12,15 @@ next to NestJS: the two fit together, and neither needs the other.
 
 - **Entities**: JPA-style annotations (`@Entity`, `@Id`, `@Column`,
   `@Transient`) describe how a class maps to a table.
+- **Relations**: `@ManyToOne` and `@OneToMany` fields, loaded in batches when
+  you name them in `include`.
 - **`RatelRepository<T, ID>`**: `findAll`, `findById`, `insert`, `update` and
   `deleteById` for an entity. It also has `execute` for your own SQL with
   `@name` parameters and an opt-in `returning:`, and `find` for queries made
   with the query builder.
 - **Query builder**: `Query.from(...).select(...).where(...).orderBy(...)`,
-  rendered for each dialect.
+  rendered for each dialect. `whereIn` binds one parameter per value, and an
+  empty list matches nothing.
 - **Dialect layer**: identifier quoting, `LIMIT`/`OFFSET` and `RETURNING`
   for Postgres and SQLite.
 - **Migrations**: an ordered `Migrator` with a bookkeeping table. Each
@@ -29,9 +32,9 @@ next to NestJS: the two fit together, and neither needs the other.
     pool and `PostgresDriver.fromEnv()`
   - `package:ratel_orm/sqlite.dart`: `SqliteDriver`, including `.memory()`
 - **Runtime**: `package:ratel_orm/runtime.dart` provides `RatelOrmRuntime`,
-  `EntityManifest`, `EntityDefinition`, `ColumnDefinition` and `EntityRow`,
-  for generated code, isolates you spawn yourself and hand-built test
-  manifests.
+  `EntityManifest`, `EntityDefinition`, `ColumnDefinition`,
+  `RelationDefinition` and `EntityRow`, for generated code, isolates you spawn
+  yourself and hand-built test manifests.
 - **Test support**: `package:ratel_orm/testing.dart` provides a `FakeDriver`,
   so you can test ORM logic without a database.
 
@@ -70,7 +73,8 @@ final class User {
 }
 ```
 
-- Every public instance field is a column unless it is marked `@Transient()`.
+- Every public instance field is a column unless it is marked `@Transient()`
+  or is a [relation](#relations).
   That includes inherited fields and fields declared by a primary
   constructor. Getters are never columns.
 - An entity has exactly one `@Id()` field.
@@ -215,6 +219,145 @@ transaction, so after a caught database error it rolls back and
 back on its own: its writes stand or fall with the outer transaction. A call
 made after the outer transaction has ended does not join it.
 
+## Relations
+
+`@ManyToOne()` and `@OneToMany()` mark fields that hold other entities:
+
+```dart
+@Entity(table: 'posts')
+final class Post {
+  const Post({
+    this.id,
+    required this.title,
+    required this.authorId,
+    this.author,
+    this.comments,
+  });
+
+  @Id()
+  final int? id;
+  final String title;
+  final int authorId;
+  @ManyToOne()
+  final User? author;
+  @OneToMany()
+  final List<Comment>? comments;
+}
+```
+
+A relation is not a column. The foreign key is an ordinary field next to it,
+so inserting a post needs only `authorId`, and a post whose author was not
+loaded is never confused with a post without one.
+
+| Annotation | Foreign key field | Default |
+| --- | --- | --- |
+| `@ManyToOne(field: 'writerId')` | on this entity | the relation's name plus `Id`: `author` → `authorId` |
+| `@OneToMany(mappedBy: 'articleId')` | on the other entity | this class's name plus `Id`: `Post` → `postId` |
+
+Nothing is loaded unless you ask for it. `findAll`, `findById` and `find` take
+the relations to load in `include`, and a dotted path loads the relations of a
+relation:
+
+```dart
+final posts = await repository.findAll(include: {'author', 'comments.author'});
+for (final post in posts) {
+  print('${post.author?.name}: ${post.comments!.length} comments');
+}
+```
+
+That runs four queries, whether there are ten posts or five hundred: the
+posts, their authors, their comments and the authors of the comments. Each relation
+is one query with an `IN` over the distinct keys, split into batches of 999
+keys to stay within the parameter limit of older SQLite builds. There is no
+lazy loading: reading a field never runs a query, so an N+1 cannot happen by
+accident.
+
+- A relation that was not loaded is `null`. A loaded `List` is empty when no
+  row matches, so declare it nullable to tell the two apart. A non-nullable
+  `List` is empty in both cases.
+- A `@ManyToOne()` field is nullable. After loading, `null` means that the
+  foreign key is null or that no row has exactly that id.
+- Children are ordered by their id, and the lists cannot be modified.
+- Within one path, a row that several parents share is mapped once: two posts
+  of one author hold the same `User`.
+- Entities that point at each other are loaded only as deep as the path says:
+  `author.posts.author` stops there.
+- An unknown path throws an `ArgumentError` that lists the relations of the
+  entity, before any query runs.
+- `find` needs the column that links each relation: the foreign key for a
+  `@ManyToOne()`, the id for a `@OneToMany()`. A `select()` without it throws
+  an `ArgumentError`.
+- Relation queries go through the driver, so inside `driver.transaction` they
+  run in that transaction.
+- Keys are compared by value, so an id and a foreign key match even if the
+  driver returns one as an `int` and the other as a `BigInt` or as text. Text
+  keys must match exactly, letter case and padding included, even where the
+  database is more lenient, as with a `COLLATE NOCASE` column, a `uuid` id
+  under a `text` foreign key, or an integer id under the text `'007'`. If the
+  database returns a row whose key is none of the requested ones, loading
+  throws a `MappingException` that names both columns. Two cases go unnoticed:
+  a row the `IN` does not return at all, and a key whose exact form the same
+  query also asked for. With the id `7` and the foreign keys `'7'` and
+  `'007'`, the second post gets a `null` author, and the user's posts leave it
+  out. So store both columns with the same type and in the same form.
+- `insert`, `update` and `deleteById` ignore relation fields, and the entity
+  they return has no relations loaded. Nothing cascades.
+
+Installing a manifest checks every relation: its target must be an entity in
+the manifest, its foreign key must be a column of the right entity, and its
+name must not be the name of a column field.
+
+The `ratel` CLI does not generate relations yet: that comes with the next
+`ratel_cli`. Until then, build the definitions by hand, as in
+[Testing](#testing). A relation is one more entry in the definition and one
+more reader in `fromRow`, and `toRow` leaves it out:
+
+```dart
+abstract final class PostDefinition {
+  static const value = EntityDefinition<Post>(
+    name: 'Post',
+    table: 'posts',
+    columns: [
+      ColumnDefinition(field: 'id', isId: true),
+      ColumnDefinition(field: 'title'),
+      ColumnDefinition(field: 'authorId'),
+    ],
+    relations: [
+      RelationDefinition(
+        kind: RelationKind.manyToOne,
+        field: 'author',
+        key: 'authorId',
+        target: User,
+      ),
+      RelationDefinition(
+        kind: RelationKind.oneToMany,
+        field: 'comments',
+        key: 'postId',
+        target: Comment,
+      ),
+    ],
+    fromRow: _fromRow,
+    toRow: _toRow,
+  );
+
+  static Post _fromRow(EntityRow row) => Post(
+        id: row.integerOrNull('id'),
+        title: row.text('title'),
+        authorId: row.integer('authorId'),
+        author: row.entityOrNull<User>('author'),
+        comments: row.entitiesOrNull<Comment>('comments'),
+      );
+
+  static Map<String, Object?> _toRow(Post post) => {
+        'id': post.id,
+        'title': post.title,
+        'authorId': post.authorId,
+      };
+}
+```
+
+A non-nullable `List` field reads `row.entities<Comment>('comments')` instead.
+
 ## Mappers come from the ratel CLI
 
 Dart has no reflection under AOT compilation, and this package does not use
@@ -354,6 +497,11 @@ Queue results with `enqueue` or `enqueueRows`, inspect the last call through
 `lastSql` and `lastParameters`, and force a failure with `errorToThrow`. It
 does not import `package:test`, so it is safe to use outside tests.
 
+Each relation in `include` is a query of its own, so queue one result for each:
+the rows of the entity first, then each relation in the order `include` names
+them, with its nested relations right after it. A relation whose rows have no
+key runs no query.
+
 Under plain `dart test` no manifest is generated. Build the entity definition
 by hand, the way the CLI would generate it, and install it once per test
 file. `toRow` maps each field name (not the column name) to its value, and
@@ -424,4 +572,4 @@ manifest where the CLI has already installed one.
 
 ## Status
 
-Early development (`0.2.0-dev`). The API may change before `1.0`.
+Early development (`0.3.0-dev`). The API may change before `1.0`.

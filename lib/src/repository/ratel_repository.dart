@@ -1,33 +1,39 @@
 import '../driver/query_result.dart';
 import '../driver/ratel_driver.dart';
-import '../exceptions/mapping_exception.dart';
 import '../exceptions/query_execution_exception.dart';
 import '../query/built_query.dart';
 import '../query/query.dart';
 import '../runtime/entity_catalog.dart';
 import '../runtime/entity_mapping.dart';
-import '../runtime/entity_row.dart';
 import '../runtime/ratel_orm_runtime.dart';
 import 'entity_statements.dart';
+import 'include_tree.dart';
+import 'relation_loader.dart';
+import 'row_mapper.dart';
 
 abstract class RatelRepository<T extends Object, ID extends Object> {
   RatelRepository(this.driver) {
+    _catalog = _installedCatalog();
     _entity = _resolve();
   }
 
   final RatelDriver driver;
 
+  late final EntityCatalog _catalog;
+
   late final EntityMapping _entity;
 
   String get table => _entity.table;
 
-  Future<List<T>> findAll() async {
+  Future<List<T>> findAll({Set<String> include = const {}}) async {
+    final tree = _includeTree(include);
     final result =
         await _run(EntityStatements.selectAll(driver.dialect, _entity));
-    return _mapAll(result);
+    return _loadAll(result, tree);
   }
 
-  Future<T?> findById(ID id) => _findById(id);
+  Future<T?> findById(ID id, {Set<String> include = const {}}) =>
+      _findById(id, include: include);
 
   Future<T> insert(T entity) async {
     final dialect = driver.dialect;
@@ -98,41 +104,47 @@ abstract class RatelRepository<T extends Object, ID extends Object> {
       driver.dialect.applyReturning(sql, returning: returning),
       parameters: parameters,
     );
-    return _mapAll(result);
+    return [for (final row in result.rows) _map(row)];
   }
 
-  Future<List<T>> find(Query query) {
-    final built = query.build(driver.dialect);
-    return execute(built.sql, parameters: built.parameters);
+  Future<List<T>> find(Query query, {Set<String> include = const {}}) async {
+    final tree = _includeTree(include)..requireColumns(query.columns);
+    final result = await _run(query.build(driver.dialect));
+    return _loadAll(result, tree);
   }
 
-  Future<T?> _findById(Object id) async {
+  Future<T?> _findById(
+    Object id, {
+    Set<String> include = const {},
+  }) async {
+    final tree = _includeTree(include);
     final result =
         await _run(EntityStatements.selectById(driver.dialect, _entity, id));
-    return result.rows.isEmpty ? null : _map(result.rows.first);
+    return (await _loadAll(result, tree)).firstOrNull;
   }
 
   Future<QueryResult> _run(BuiltQuery statement) =>
       driver.query(statement.sql, parameters: statement.parameters);
 
-  List<T> _mapAll(QueryResult result) =>
-      [for (final row in result.rows) _map(row)];
+  IncludeTree _includeTree(Set<String> include) =>
+      IncludeTree.of(_catalog, _entity, include);
 
-  T _map(Map<String, Object?> row) {
-    final definition = _entity.definition;
-    try {
-      return definition.fromRow(EntityRow(definition, row)) as T;
-    } on MappingException {
-      rethrow;
-    } catch (error) {
-      throw MappingException(
-        'Failed to map a row onto $T: $error',
-        cause: error,
-      );
-    }
+  Future<List<T>> _loadAll(QueryResult result, IncludeTree include) async {
+    final entities =
+        await RelationLoader(driver).load(_entity, result.rows, include);
+    return [for (final entity in entities) entity as T];
   }
 
-  EntityMapping _resolve() {
+  T _map(Map<String, Object?> row) => RowMapper.map(_entity, row) as T;
+
+  EntityMapping _resolve() =>
+      _catalog.lookup(T) ??
+      (throw StateError(
+        '$T is not an @Entity: annotate it with @Entity() and give it an '
+        '@Id() field.',
+      ));
+
+  EntityCatalog _installedCatalog() {
     final manifest = RatelOrmRuntime.installed;
     if (manifest == null) {
       throw StateError(
@@ -145,10 +157,6 @@ abstract class RatelRepository<T extends Object, ID extends Object> {
         'with the same manifest first.',
       );
     }
-    return EntityCatalog.of(manifest).lookup(T) ??
-        (throw StateError(
-          '$T is not an @Entity: annotate it with @Entity() and give it an '
-          '@Id() field.',
-        ));
+    return EntityCatalog.of(manifest);
   }
 }
