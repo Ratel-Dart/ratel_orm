@@ -8,6 +8,18 @@ It depends on no web framework. It works in a CLI, a worker or a test, and it
 works next to [Ratel](https://github.com/Ratel-Dart/Ratel) the way Prisma works
 next to NestJS: the two fit together, and neither needs the other.
 
+## Install
+
+```sh
+dart pub add ratel_orm
+dart pub global activate ratel_cli
+```
+
+`ratel_cli` provides the `ratel` command, which generates the row mapping of your
+entities. It needs Dart 3.11 or newer. `SqliteDriver` uses the system's SQLite
+library, 3.35 or newer; on Debian and Ubuntu that is the `libsqlite3-dev`
+package.
+
 ## What it provides
 
 - **Entities**: JPA-style annotations (`@Entity`, `@Id`, `@Column`,

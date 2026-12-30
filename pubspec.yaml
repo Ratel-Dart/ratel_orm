@@ -3,7 +3,7 @@ description: >-
   Standalone SQL toolkit for Dart: Postgres and SQLite drivers, CRUD
   repositories for @Entity classes, a query builder and migrations. Works with
   or without the Ratel framework.
-version: 0.2.0-dev.1
+version: 0.2.0-dev.2
 repository: https://github.com/Ratel-Dart/ratel_orm
 issue_tracker: https://github.com/Ratel-Dart/ratel_orm/issues
 homepage: https://github.com/Ratel-Dart/ratel_orm

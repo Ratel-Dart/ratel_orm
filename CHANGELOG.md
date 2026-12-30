@@ -1,4 +1,7 @@
-## 0.2.0-dev.1 (unreleased)
+## 0.2.0-dev.2
+
+The first release on pub.dev. It also contains everything listed under
+`0.2.0-dev.1` and `0.1.0-dev.1`, which were only available from Git.
 
 - Calling `driver.transaction` inside another transaction now joins the open
   one: the nested action gets the same session, and an exception from it rolls
@@ -9,6 +12,9 @@
   it through the ratel CLI: `ratel test` against Postgres and SQLite, `ratel
   build` and the built binary, and a plain `dart run` that must fail and point
   at `ratel dev`.
+
+## 0.2.0-dev.1 (not published)
+
 - **Breaking:** `RatelRepository<T>` is now `RatelRepository<T, ID>`, with
   both bounded by `Object`, and rows are mapped through the installed entity
   definition of `T`. `fromRow` is gone from the repository. Instead, annotate
@@ -79,7 +85,7 @@
   `SqliteDialect` inherit, doubles a `"` inside a name, as SQL requires. Such
   a name used to produce broken SQL in the query builder and the repository.
 
-## 0.1.0-dev.1 (unreleased)
+## 0.1.0-dev.1 (not published)
 
 - ratel_orm lives in its own repository again,
   [Ratel-Dart/ratel_orm](https://github.com/Ratel-Dart/ratel_orm), and is no
