@@ -1,6 +1,8 @@
 export 'src/annotations/column.dart';
 export 'src/annotations/entity.dart';
 export 'src/annotations/id.dart';
+export 'src/annotations/many_to_one.dart';
+export 'src/annotations/one_to_many.dart';
 export 'src/annotations/transient.dart';
 export 'src/dialect/postgres_dialect.dart';
 export 'src/dialect/sql_dialect.dart';

@@ -3,14 +3,21 @@ import 'dart:typed_data';
 import '../exceptions/mapping_exception.dart';
 import 'entity_definition.dart';
 import 'entity_mapping.dart';
+import 'relation_kind.dart';
+import 'row_columns.dart';
 
 final class EntityRow {
-  EntityRow(EntityDefinition<Object> entity, Map<String, Object?> values)
-      : _mapping = EntityMapping.of(entity),
-        _values = values;
+  EntityRow(
+    EntityDefinition<Object> entity,
+    Map<String, Object?> values, {
+    Map<String, Object?> relations = const {},
+  })  : _mapping = EntityMapping.of(entity),
+        _values = values,
+        _relations = relations;
 
   final EntityMapping _mapping;
   final Map<String, Object?> _values;
+  final Map<String, Object?> _relations;
 
   int integer(String field) => _required(field, 'an int', _integer);
 
@@ -56,6 +63,22 @@ final class EntityRow {
         (value) => _enumeration(value, values),
       );
 
+  T? entityOrNull<T extends Object>(String field) {
+    final value = _related(field, RelationKind.manyToOne);
+    return value == null ? null : _entity<T>(field, value);
+  }
+
+  List<T> entities<T extends Object>(String field) =>
+      entitiesOrNull<T>(field) ?? List.unmodifiable(const []);
+
+  List<T>? entitiesOrNull<T extends Object>(String field) {
+    final values = _related(field, RelationKind.oneToMany);
+    if (values == null) return null;
+    return List.unmodifiable([
+      for (final value in values as List<Object>) _entity<T>(field, value),
+    ]);
+  }
+
   static const String _realForms = 'a double, an int or numeric text';
 
   static const String _numberForms = 'a num or numeric text';
@@ -72,7 +95,7 @@ final class EntityRow {
     T? Function(Object value) convert,
   ) {
     final column = _mapping.columnOf(field);
-    final key = _keyOf(field, column);
+    final key = RowColumns.keyOf(_mapping, field, _values);
     if (key == null) {
       final present = _values.isEmpty
           ? 'the row has no columns'
@@ -93,29 +116,28 @@ final class EntityRow {
     T? Function(Object value) convert,
   ) {
     final column = _mapping.columnOf(field);
-    final key = _keyOf(field, column);
+    final key = RowColumns.keyOf(_mapping, field, _values);
     final value = key == null ? null : _values[key];
     if (value == null) return null;
     return convert(value) ??
         (throw _unconvertible(field, column, expected, value));
   }
 
-  String? _keyOf(String field, String column) {
-    if (_values.containsKey(column)) return column;
-    final folded = column.toLowerCase();
-    final matches = [
-      for (final key in _values.keys)
-        if (key.toLowerCase() == folded) key,
-    ];
-    if (matches.length > 1) {
+  Object? _related(String field, RelationKind kind) {
+    if (_mapping.relations[field]?.kind != kind) {
       throw MappingException(
-        'Cannot map ${_mapping.entity}.$field: the row has no column '
-        '"$column", and ${matches.map((key) => '"$key"').join(', ')} differ '
-        'from it only in letter case.',
+        'The entity ${_mapping.entity} has no ${kind.name} relation "$field".',
       );
     }
-    return matches.isEmpty ? null : matches.single;
+    return _relations[field];
   }
+
+  T _entity<T extends Object>(String field, Object value) => value is T
+      ? value
+      : throw MappingException(
+          'Cannot map ${_mapping.entity}.$field: expected $T, but the relation '
+          'loaded ${value.runtimeType}.',
+        );
 
   MappingException _unconvertible(
     String field,

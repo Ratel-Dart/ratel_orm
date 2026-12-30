@@ -1,6 +1,7 @@
 import '../dialect/sql_dialect.dart';
 import 'built_query.dart';
 import 'condition.dart';
+import 'in_condition.dart';
 import 'order.dart';
 
 class Query {
@@ -14,6 +15,8 @@ class Query {
 
   Query.from(this.table);
 
+  List<String> get columns => List.unmodifiable(_columns);
+
   Query select(List<String> columns) {
     _columns.addAll(columns);
     return this;
@@ -26,6 +29,16 @@ class Query {
 
   Query orWhere(String column, String operator, Object? value) {
     _conditions.add(Condition(column, operator, value, 'OR'));
+    return this;
+  }
+
+  Query whereIn(String column, Iterable<Object?> values) {
+    _conditions.add(InCondition(column, List.of(values), 'AND'));
+    return this;
+  }
+
+  Query orWhereIn(String column, Iterable<Object?> values) {
+    _conditions.add(InCondition(column, List.of(values), 'OR'));
     return this;
   }
 
@@ -46,6 +59,12 @@ class Query {
 
   BuiltQuery build(SqlDialect dialect) {
     final parameters = <String, Object?>{};
+    String bind(Object? value) {
+      final name = 'p${parameters.length}';
+      parameters[name] = value;
+      return '@$name';
+    }
+
     final buffer = StringBuffer('SELECT ');
     buffer.write(
       _columns.isEmpty ? '*' : _columns.map(dialect.quoteIdentifier).join(', '),
@@ -57,12 +76,7 @@ class Query {
       for (var i = 0; i < _conditions.length; i++) {
         final condition = _conditions[i];
         if (i > 0) buffer.write(' ${condition.connector} ');
-        final name = 'p$i';
-        buffer.write(
-          '${dialect.quoteIdentifier(condition.column)} '
-          '${condition.operator} @$name',
-        );
-        parameters[name] = condition.value;
+        buffer.write(condition.render(dialect, bind));
       }
     }
 

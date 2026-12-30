@@ -1,3 +1,37 @@
+## 0.3.0-dev.1 (unreleased)
+
+- New relations between entities: `@ManyToOne(field:)` and
+  `@OneToMany(mappedBy:)` in `package:ratel_orm/ratel_orm.dart`. The foreign
+  key stays an ordinary column field, by default `authorId` for a relation
+  `author` and `postId` for the children of a `Post`. Nothing is loaded unless
+  `findAll`, `findById` or `find` names it in the new `include` parameter, as
+  in `include: {'author', 'comments.author'}`. Each relation is one query with
+  an `IN` over the distinct keys, in batches of 999, never one per row. An
+  unknown path, and a `find` whose `select()` leaves out the column that links
+  a relation, throw an `ArgumentError` before any query runs. `insert`,
+  `update` and `deleteById` ignore relation fields. If the database matches a
+  row whose key is written differently from the requested ones, as a
+  `COLLATE NOCASE` column can, loading throws a `MappingException` instead of
+  leaving the row out.
+- The `ratel` CLI does not generate relations yet; the next `ratel_cli` will.
+  Until then, relations need hand-built definitions.
+- `package:ratel_orm/runtime.dart` adds `RelationDefinition`, `RelationKind`
+  and `EntityDefinition.relations`, which is empty by default, so existing
+  definitions and generated code keep working and the runtime contract stays
+  `1`. `EntityRow` reads relations with `entityOrNull`, `entities` and
+  `entitiesOrNull`. `RatelOrmRuntime.install` also refuses a relation whose
+  target is not in the manifest, whose foreign key is not a column of the
+  right entity, or whose name is already a column field or another relation.
+- New `Query.whereIn` and `Query.orWhereIn`, which bind one parameter per
+  value. An empty list matches nothing. `Query.columns` lists the columns
+  passed to `select`.
+- **Breaking:** `findAll`, `findById` and `find` on `RatelRepository` take a
+  named `include` parameter, so a subclass that overrides one of them must
+  declare it too.
+- **Breaking:** `find` sends its query to the driver itself instead of calling
+  `execute`, so overriding `execute` no longer affects `find`. An error from
+  building the query now arrives through the returned future.
+
 ## 0.2.0-dev.1 (unreleased)
 
 - Calling `driver.transaction` inside another transaction now joins the open

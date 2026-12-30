@@ -30,4 +30,7 @@ class RecordingTxSession implements TxSession {
 
   @override
   Future<void> rollback() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

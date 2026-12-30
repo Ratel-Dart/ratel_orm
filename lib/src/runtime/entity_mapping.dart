@@ -1,5 +1,6 @@
 import '../exceptions/mapping_exception.dart';
 import 'entity_definition.dart';
+import 'relation_definition.dart';
 import 'sql_names.dart';
 
 final class EntityMapping {
@@ -8,6 +9,7 @@ final class EntityMapping {
     required this.table,
     required this.idField,
     required Map<String, String> columnsByField,
+    required this.relations,
   })  : _columnsByField = columnsByField,
         columns = List.unmodifiable(columnsByField.values);
 
@@ -20,6 +22,7 @@ final class EntityMapping {
   final String table;
   final String idField;
   final List<String> columns;
+  final Map<String, RelationDefinition> relations;
   final Map<String, String> _columnsByField;
 
   String get entity => definition.name;
@@ -30,6 +33,8 @@ final class EntityMapping {
 
   Iterable<String> get fields => _columnsByField.keys;
 
+  bool hasColumnFor(String field) => _columnsByField.containsKey(field);
+
   String columnOf(String field) =>
       _columnsByField[field] ??
       (throw MappingException(
@@ -39,7 +44,7 @@ final class EntityMapping {
   Map<String, Object?> columnValuesOf(Object instance) {
     final values = definition.rowOf(instance);
     for (final field in values.keys) {
-      if (!_columnsByField.containsKey(field)) {
+      if (!hasColumnFor(field)) {
         throw MappingException(
           '$entity.toRow returned "$field", which is not a column '
           'field of $entity.',
@@ -108,6 +113,37 @@ final class EntityMapping {
       table: table,
       idField: ids.single,
       columnsByField: Map.unmodifiable(columnsByField),
+      relations: Map.unmodifiable(_relations(definition, columnsByField)),
     );
+  }
+
+  static Map<String, RelationDefinition> _relations(
+    EntityDefinition<Object> definition,
+    Map<String, String> columnsByField,
+  ) {
+    final entity = definition.name;
+    final relations = <String, RelationDefinition>{};
+    for (final relation in definition.relations) {
+      final field = relation.field;
+      if (field.isEmpty) {
+        throw StateError(
+          'The entity $entity has a relation with an empty field name.',
+        );
+      }
+      if (columnsByField.containsKey(field)) {
+        throw StateError(
+          'The entity $entity declares the field "$field" both as a column '
+          'and as a relation: keep the foreign key in a field of its own, '
+          'such as "${field}Id".',
+        );
+      }
+      if (relations.containsKey(field)) {
+        throw StateError(
+          'The entity $entity declares the relation "$field" twice.',
+        );
+      }
+      relations[field] = relation;
+    }
+    return relations;
   }
 }
