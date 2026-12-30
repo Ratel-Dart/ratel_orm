@@ -13,8 +13,9 @@
   row whose key is written differently from the requested ones, as a
   `COLLATE NOCASE` column can, loading throws a `MappingException` instead of
   leaving the row out.
-- The `ratel` CLI does not generate relations yet; the next `ratel_cli` will.
-  Until then, relations need hand-built definitions.
+- The `ratel` CLI generates the relations from `ratel_cli` `2.0.0-dev.8` on,
+  and reports a wrong type, a missing foreign key or an unknown `include` when
+  it builds the app.
 - `package:ratel_orm/runtime.dart` adds `RelationDefinition`, `RelationKind`
   and `EntityDefinition.relations`, which is empty by default, so existing
   definitions and generated code keep working and the runtime contract stays

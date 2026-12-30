@@ -1,5 +1,7 @@
 import 'package:ratel_orm/ratel_orm.dart';
 
+import 'comment.dart';
+
 @Entity(table: 'notes')
 final class Note {
   const Note({
@@ -7,6 +9,7 @@ final class Note {
     required this.body,
     required this.createdAt,
     this.pinned = false,
+    this.comments,
   });
 
   @Id()
@@ -14,4 +17,6 @@ final class Note {
   final String body;
   final DateTime createdAt;
   final bool pinned;
+  @OneToMany()
+  final List<Comment>? comments;
 }
